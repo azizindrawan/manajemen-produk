@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- Firebase -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getFirestore, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    // ════════════════════════════════════════
+    // 🔥 KONFIGURASI FIREBASE — GANTI DI SINI
+    // ════════════════════════════════════════
+    const firebaseConfig = {
+      apiKey: "AIzaSyCp7BH6Nr7aB6tc63lKjS8sjLkFCNVBFYQ",
+      authDomain: "manajemen-produk.firebaseapp.com",
+      projectId: "manajemen-produk",
+      storageBucket: "manajemen-produk.firebasestorage.app",
+      messagingSenderId: "728333230871",
+      appId: "1:728333230871:web:04201b1119ac2f81f80d52",
+      measurementId: "G-8TZGP8D947"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // Expose ke window agar bisa dipakai script biasa
+    window._db = db;
+    window._col = collection;
+    window._doc = doc;
+    window._setDoc = setDoc;
+    window._getDoc = getDoc;
+    window._getDocs = getDocs;
+    window._deleteDoc = deleteDoc;
+    window._onSnapshot = onSnapshot;
+    window._writeBatch = writeBatch;
+    window._firebaseReady = true;
+
+    // Trigger inisialisasi app setelah Firebase siap
+    window.dispatchEvent(new Event('firebase-ready'));
+  </script>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Toko Ristana - Stok Barang</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#0d1117; --surface:#161b22; --surface2:#21262d; --surface3:#2d333b;
+  --border:#30363d; --text:#e6edf3; --text2:#8b949e; --text3:#6e7681;
+  --red:#f85149; --green:#3fb950; --yellow:#d29922; --blue:#388bfd;
+  --orange:#f78166; --cyan:#79c0ff; --purple:#bc8cff;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;font-size:14px}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:var(--surface)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+/* ── FIREBASE LOADING OVERLAY ── */
+#fbLoading{position:fixed;inset:0;background:var(--bg);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+#fbLoading .spin{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--orange);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#fbLoading p{color:var(--text2);font-size:14px}
+
+/* ── SETUP MODAL ── */
+#setupOverlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9998;display:none;align-items:center;justify-content:center;backdrop-filter:blur(6px)}
+#setupOverlay.open{display:flex}
+.setup-box{background:var(--surface);border:1px solid var(--orange);border-radius:16px;width:520px;max-width:95vw;padding:28px 30px}
+.setup-box h2{font-size:18px;font-weight:800;color:var(--orange);margin-bottom:6px}
+.setup-box p{font-size:13px;color:var(--text2);margin-bottom:18px;line-height:1.6}
+.setup-step{background:var(--surface2);border-radius:10px;padding:14px 16px;margin-bottom:10px;font-size:13px;line-height:1.7}
+.setup-step b{color:var(--cyan)}
+.setup-step code{background:var(--surface3);padding:1px 6px;border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--orange)}
+.setup-inp{margin-top:12px}
+.setup-inp label{display:block;font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px}
+.setup-inp input{width:100%;background:var(--surface2);border:1.5px solid var(--border);border-radius:8px;color:var(--text);padding:9px 13px;font-size:13px;font-family:'JetBrains Mono',monospace;outline:none}
+.setup-inp input:focus{border-color:var(--orange)}
+
+/* ── LAYOUT ── */
+.app{display:flex;height:100vh;overflow:hidden}
+.sidebar{width:230px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+
+/* ── SIDEBAR ── */
+.logo{padding:18px 20px 16px;border-bottom:1px solid var(--border)}
+.logo-name{font-size:17px;font-weight:800;color:var(--orange)}
+.logo-sub{font-size:11px;color:var(--text3);margin-top:2px}
+.sync-status{font-size:10px;margin-top:5px;display:flex;align-items:center;gap:5px}
+.sync-dot{width:6px;height:6px;border-radius:50%;background:var(--green);flex-shrink:0}
+.sync-dot.off{background:var(--red)}
+.sync-dot.loading{background:var(--yellow);animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.nav{padding:10px 10px;flex:1;display:flex;flex-direction:column;gap:2px}
+.nav-sep{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text3);padding:10px 10px 4px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;cursor:pointer;color:var(--text2);font-size:13px;font-weight:500;transition:all .15s;border:1px solid transparent}
+.nav-item:hover{background:var(--surface2);color:var(--text)}
+.nav-item.active{background:rgba(247,129,102,.12);color:var(--orange);border-color:rgba(247,129,102,.2);font-weight:600}
+.nav-icon{font-size:15px;width:22px;text-align:center}
+.nav-badge{margin-left:auto;background:var(--red);color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;display:none}
+.nav-badge.show{display:block}
+
+/* ── TOPBAR ── */
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.topbar-left .page-title{font-size:17px;font-weight:700}
+.topbar-left .page-sub{font-size:12px;color:var(--text2);margin-top:2px}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;border:none;transition:all .15s;font-family:inherit}
+.btn-primary{background:var(--orange);color:#000}.btn-primary:hover{background:#ff9580}
+.btn-green{background:var(--green);color:#000}.btn-green:hover{background:#4ac95a}
+.btn-blue{background:var(--blue);color:#fff}.btn-blue:hover{background:#5a9cff}
+.btn-red{background:var(--red);color:#fff}.btn-red:hover{background:#ff6b6b}
+.btn-ghost{background:transparent;color:var(--text2);border:1px solid var(--border)}.btn-ghost:hover{background:var(--surface2);color:var(--text)}
+.btn-sm{padding:5px 10px;font-size:12px}
+.btn-icon{padding:6px 8px;font-size:13px}
+
+/* ── CONTENT ── */
+.content{flex:1;overflow-y:auto;padding:22px}
+.page{display:none}.page.active{display:block}
+
+/* ── STATS ── */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px 20px;position:relative;overflow:hidden}
+.stat::after{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.stat.s1::after{background:var(--cyan)}.stat.s2::after{background:var(--green)}.stat.s3::after{background:var(--red)}.stat.s4::after{background:var(--yellow)}
+.stat-lbl{font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px}
+.stat-val{font-size:30px;font-weight:800;font-family:'JetBrains Mono',monospace;margin:6px 0 2px}
+.stat-val.c1{color:var(--cyan)}.stat-val.c2{color:var(--green)}.stat-val.c3{color:var(--red)}.stat-val.c4{color:var(--yellow)}
+.stat-sub{font-size:11px;color:var(--text3)}
+
+/* ── CARD ── */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:18px}
+.card-hd{padding:14px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.card-title{font-size:14px;font-weight:700}
+.card-body{padding:20px}
+.filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* ── INPUTS ── */
+input,select,textarea{background:var(--surface2);border:1.5px solid var(--border);border-radius:9px;color:var(--text);padding:9px 13px;font-size:13px;font-family:inherit;outline:none;transition:border-color .15s,box-shadow .15s;width:100%}
+input:focus,select:focus,textarea:focus{border-color:var(--orange);box-shadow:0 0 0 3px rgba(247,129,102,.1)}
+input[readonly]{color:var(--text2);cursor:default}
+select option{background:var(--surface2)}
+.s-wrap{position:relative}
+.s-ico{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text3);pointer-events:none;font-size:13px}
+.s-inp{padding-left:30px;width:200px}
+
+/* ── SEARCH DROPDOWN ── */
+.dd-wrap{position:relative}
+.dd-clear{position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text3);cursor:pointer;font-size:18px;padding:2px;display:none;line-height:1}
+.dd{position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--surface2);border:1.5px solid var(--border);border-radius:10px;z-index:200;max-height:250px;overflow-y:auto;display:none;box-shadow:0 8px 28px rgba(0,0,0,.5)}
+.dd.open{display:block}
+.dd-item{padding:10px 14px;cursor:pointer;border-bottom:1px solid rgba(48,54,61,.5);transition:background .1s}
+.dd-item:last-child{border-bottom:none}
+.dd-item:hover{background:rgba(255,255,255,.05)}
+.dd-kode{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--cyan);font-weight:600}
+.dd-nama{font-size:13px;font-weight:600;margin:2px 0}
+.dd-meta{font-size:11px;color:var(--text3)}
+.dd-stok{font-weight:700}
+
+/* ── TABLE ── */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+thead tr{background:var(--surface2)}
+th{padding:9px 14px;text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:10px 14px;font-size:13px;border-bottom:1px solid rgba(48,54,61,.4);vertical-align:middle}
+tr:hover td{background:rgba(255,255,255,.02)}
+tr:last-child td{border-bottom:none}
+.kode{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--cyan);font-weight:600}
+.num{font-family:'JetBrains Mono',monospace;font-weight:700}
+.num.pos{color:var(--green)}.num.neg{color:var(--red)}.num.warn{color:var(--yellow)}.num.zero{color:var(--text3)}
+.badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700}
+.b-gray{background:rgba(139,148,158,.15);color:var(--text2)}
+.b-green{background:rgba(63,185,80,.15);color:var(--green)}
+.b-red{background:rgba(248,81,73,.15);color:var(--red)}
+.b-yellow{background:rgba(210,153,34,.15);color:var(--yellow)}
+.b-blue{background:rgba(56,139,253,.15);color:var(--blue)}
+.row-act{display:flex;gap:5px;opacity:0;transition:opacity .1s}
+tr:hover .row-act{opacity:1}
+
+/* ── PAGINATION ── */
+.pagination{padding:11px 18px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.pag-info{font-size:12px;color:var(--text2)}
+.pag-btns{display:flex;gap:4px}
+.pb{padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--text2);font-size:12px;cursor:pointer;font-family:inherit;transition:all .1s}
+.pb:hover{background:var(--surface2);color:var(--text)}
+.pb.active{background:var(--orange);color:#000;border-color:var(--orange);font-weight:700}
+.pb:disabled{opacity:.3;cursor:not-allowed}
+
+/* ── MODAL ── */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1000;display:none;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.overlay.open{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:16px;width:460px;max-width:95vw;max-height:90vh;overflow-y:auto;animation:slideUp .2s ease}
+@keyframes slideUp{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
+.modal-hd{padding:18px 22px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.modal-title{font-size:15px;font-weight:700}
+.modal-close{background:none;border:none;color:var(--text2);font-size:20px;cursor:pointer;padding:4px;border-radius:6px;line-height:1;transition:color .1s}
+.modal-close:hover{color:var(--text)}
+.modal-body{padding:18px 22px}
+.modal-foot{padding:14px 22px 18px;display:flex;gap:8px;justify-content:flex-end}
+.form-g{margin-bottom:14px}
+.form-g:last-child{margin-bottom:0}
+.form-lbl{display:block;font-size:11px;font-weight:700;color:var(--text2);margin-bottom:5px;text-transform:uppercase;letter-spacing:.4px}
+.form-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* ── INFO BOX ── */
+.info-box{background:var(--surface2);border:1.5px solid var(--border);border-radius:10px;padding:12px 15px;display:none;margin-bottom:0}
+.info-box.show{display:block}
+.ib-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
+.ib-row:last-child{margin-bottom:0}
+.ib-lbl{font-size:11px;color:var(--text2);font-weight:600;text-transform:uppercase;letter-spacing:.4px}
+.ib-val{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700}
+.stok-bar{height:4px;background:var(--surface3);border-radius:2px;overflow:hidden;margin-top:7px}
+.stok-fill{height:100%;border-radius:2px;transition:width .4s,background .4s}
+
+/* ── SISA PREVIEW ── */
+.sisa-box{background:var(--surface2);border:1.5px solid var(--border);border-radius:10px;padding:11px 15px;display:none}
+.sisa-box.show{display:block}
+
+/* ── TOAST ── */
+.toast-wrap{position:fixed;bottom:22px;right:22px;z-index:9999;display:flex;flex-direction:column;gap:7px}
+.toast{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:11px 16px;font-size:13px;font-weight:600;max-width:340px;animation:tin .2s ease;display:flex;align-items:center;gap:9px;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+@keyframes tin{from{transform:translateX(14px);opacity:0}to{transform:none;opacity:1}}
+.toast.ok{border-color:var(--green);color:var(--green)}
+.toast.err{border-color:var(--red);color:var(--red)}
+.toast.info{border-color:var(--blue);color:var(--blue)}
+
+/* ── MISC ── */
+.empty{text-align:center;padding:50px 20px;color:var(--text3)}
+.empty-ico{font-size:36px;margin-bottom:10px}
+.pos{color:var(--green)}.neg{color:var(--red)}.warn{color:var(--yellow)}
+.alert-banner{background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.25);border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:13px;color:var(--red);display:none}
+.alert-banner.show{display:flex;align-items:center;gap:10px}
+</style>
+</head>
+<body>
+
+<!-- Firebase Loading -->
+<div id="fbLoading">
+  <div class="spin"></div>
+  <p>Menghubungkan ke Firebase...</p>
+</div>
+
+<!-- Setup Guide Modal -->
+<div id="setupOverlay">
+  <div class="setup-box">
+    <h2>🔥 Setup Firebase Diperlukan</h2>
+    <p>Aplikasi ini menggunakan Firebase Firestore agar data tersinkron di semua perangkat. Ikuti langkah berikut untuk mengaktifkannya:</p>
+
+    <div class="setup-step">
+      <b>Langkah 1:</b> Buka <b>console.firebase.google.com</b> → Login dengan akun Google → Klik <code>Create a project</code>
+    </div>
+    <div class="setup-step">
+      <b>Langkah 2:</b> Setelah project dibuat → klik <code>Firestore Database</code> di sidebar → <code>Create database</code> → pilih <code>Start in test mode</code>
+    </div>
+    <div class="setup-step">
+      <b>Langkah 3:</b> Klik ikon ⚙️ <code>Project Settings</code> → scroll ke bawah → klik <code>Add app</code> → pilih Web (<code>&lt;/&gt;</code>) → copy konfigurasi
+    </div>
+    <div class="setup-step">
+      <b>Langkah 4:</b> Di file <code>index.html</code>, cari bagian <code>🔥 KONFIGURASI FIREBASE</code> dan ganti nilai-nilai berikut dengan config Anda:
+      <br><br>
+      <code>apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId</code>
+    </div>
+
+    <div class="setup-inp" style="margin-top:16px">
+      <p style="font-size:12px;color:var(--yellow);background:rgba(210,153,34,.1);border:1px solid rgba(210,153,34,.2);border-radius:8px;padding:10px 12px;margin:0">
+        ⚠️ Setelah mengganti konfigurasi di file index.html, upload ulang ke GitHub dan refresh halaman ini.
+      </p>
+    </div>
+  </div>
+</div>
+
+<div class="app" style="display:none" id="mainApp">
+
+<!-- ─────────── SIDEBAR ─────────── -->
+<aside class="sidebar">
+  <div class="logo">
+    <div class="logo-name">🏪 Toko Ristana</div>
+    <div class="logo-sub">Sistem Manajemen Stok</div>
+    <div class="sync-status">
+      <div class="sync-dot" id="syncDot"></div>
+      <span id="syncText" style="color:var(--text3);font-size:10px">Tersinkron</span>
+    </div>
+  </div>
+  <nav class="nav">
+    <div class="nav-sep">Menu</div>
+    <div class="nav-item active" onclick="go('dashboard')"><span class="nav-icon">📊</span>Dashboard</div>
+    <div class="nav-item" onclick="go('barang')"><span class="nav-icon">📦</span>Data Barang</div>
+    <div class="nav-sep">Transaksi</div>
+    <div class="nav-item" onclick="go('masuk')"><span class="nav-icon">📥</span>Barang Masuk</div>
+    <div class="nav-item" onclick="go('keluar')"><span class="nav-icon">📤</span>Barang Keluar</div>
+    <div class="nav-sep">Laporan</div>
+    <div class="nav-item" onclick="go('laporan')"><span class="nav-icon">📋</span>Laporan Stok <span class="nav-badge" id="badgeKritis">0</span></div>
+  </nav>
+</aside>
+
+<!-- ─────────── MAIN ─────────── -->
+<div class="main">
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="page-title" id="pgTitle">Dashboard</div>
+      <div class="page-sub" id="pgSub">Ringkasan stok Toko Ristana</div>
+    </div>
+    <div id="pgActions"></div>
+  </div>
+
+  <div class="content">
+
+    <!-- ══ DASHBOARD ══ -->
+    <div id="page-dashboard" class="page active">
+      <div class="stats">
+        <div class="stat s1"><div class="stat-lbl">Total Barang</div><div class="stat-val c1" id="ds1">0</div><div class="stat-sub">jenis produk</div></div>
+        <div class="stat s2"><div class="stat-lbl">Transaksi Masuk</div><div class="stat-val c2" id="ds2">0</div><div class="stat-sub">total transaksi</div></div>
+        <div class="stat s3"><div class="stat-lbl">Transaksi Keluar</div><div class="stat-val c3" id="ds3">0</div><div class="stat-sub">total transaksi</div></div>
+        <div class="stat s4"><div class="stat-lbl">Stok Kritis/Habis</div><div class="stat-val c4" id="ds4">0</div><div class="stat-sub">perlu restock</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px">
+        <div class="card">
+          <div class="card-hd"><div class="card-title">🚨 Stok Kritis / Habis</div></div>
+          <div class="tbl-wrap">
+            <table><thead><tr><th>Kode</th><th>Nama Barang</th><th style="text-align:right">Stok</th><th>Status</th></tr></thead>
+            <tbody id="dbKritis"></tbody></table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hd"><div class="card-title">🕒 Aktivitas Terbaru</div></div>
+          <div class="card-body" style="padding:0 18px 10px">
+            <ul style="list-style:none" id="dbActivity"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ DATA BARANG ══ -->
+    <div id="page-barang" class="page">
+      <div class="filters" style="margin-bottom:14px">
+        <input type="file" id="excelInput" accept=".xlsx,.xls" style="display:none" onchange="importExcel(event)">
+        <button class="btn btn-green btn-sm" onclick="document.getElementById('excelInput').click()">📂 Upload Excel</button>
+      </div>
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">Daftar Barang</div>
+          <div class="filters">
+            <div class="s-wrap"><span class="s-ico">🔍</span><input type="text" class="s-inp" id="sbSearch" placeholder="Cari kode/nama…" oninput="rbRender()"></div>
+            <select id="sbSatuan" onchange="rbRender()" style="width:auto"><option value="">Semua Satuan</option></select>
+            <select id="sbStok" onchange="rbRender()" style="width:auto">
+              <option value="">Semua Stok</option><option value="positif">Stok Ada</option><option value="kritis">Kritis (1–5)</option><option value="habis">Habis/Minus</option>
+            </select>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Kode</th><th>Nama Barang</th><th>Satuan</th><th style="text-align:right">Stok Awal</th><th style="text-align:right">Masuk</th><th style="text-align:right">Keluar</th><th style="text-align:right">Stok Akhir</th><th>Status</th><th></th></tr></thead>
+            <tbody id="rbBody"></tbody>
+          </table>
+        </div>
+        <div class="pagination"><div class="pag-info" id="rbInfo"></div><div class="pag-btns" id="rbPag"></div></div>
+      </div>
+    </div>
+
+    <!-- ══ BARANG MASUK ══ -->
+    <div id="page-masuk" class="page">
+      <div style="display:grid;grid-template-columns:360px 1fr;gap:18px;align-items:start">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-hd"><div class="card-title">📥 Form Barang Masuk</div></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:14px">
+            <div class="form-g">
+              <label class="form-lbl">Pilih Barang</label>
+              <div class="dd-wrap">
+                <input type="text" id="mSearch" placeholder="Ketik kode atau nama…" autocomplete="off" oninput="ddInput('m')" onfocus="ddFocus('m')" onblur="ddBlur('m')">
+                <button class="dd-clear" id="mClear" onclick="ddClear('m')">×</button>
+                <div class="dd" id="mDd"></div>
+              </div>
+            </div>
+            <div class="info-box" id="mInfo">
+              <div class="ib-row"><span class="ib-lbl">Kode</span><span class="ib-val kode" id="mInfoKode"></span></div>
+              <div class="ib-row"><span class="ib-lbl">Nama</span><span class="ib-val" id="mInfoNama" style="font-size:12px;max-width:210px;text-align:right"></span></div>
+              <div class="ib-row" style="margin-top:4px"><span class="ib-lbl">Stok Saat Ini</span><span class="ib-val" id="mInfoStok"></span></div>
+              <div class="stok-bar"><div class="stok-fill" id="mInfoBar"></div></div>
+            </div>
+            <div class="form-2">
+              <div class="form-g" style="margin:0"><label class="form-lbl">Jumlah Masuk</label><input type="number" id="mJumlah" placeholder="0" min="1" oninput="mPreview()"></div>
+              <div class="form-g" style="margin:0"><label class="form-lbl">Satuan</label><input type="text" id="mSatuan" readonly placeholder="—"></div>
+            </div>
+            <div class="form-2">
+              <div class="form-g" style="margin:0"><label class="form-lbl">Tanggal</label><input type="date" id="mTgl"></div>
+              <div class="form-g" style="margin:0"><label class="form-lbl">Keterangan</label><input type="text" id="mKet" placeholder="Opsional"></div>
+            </div>
+            <div class="sisa-box" id="mPreview">
+              <div style="font-size:11px;color:var(--text2);font-weight:700;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Stok Setelah Masuk</div>
+              <div style="display:flex;justify-content:space-between">
+                <span style="font-size:12px;color:var(--text3)">Stok Baru</span>
+                <span class="num" id="mPreviewVal" style="font-size:16px"></span>
+              </div>
+            </div>
+            <button class="btn btn-green" style="width:100%;justify-content:center;padding:12px" onclick="saveMasuk()">📥 Simpan Barang Masuk</button>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:0">
+          <div class="card-hd">
+            <div class="card-title">Riwayat Barang Masuk</div>
+            <div class="filters">
+              <div class="s-wrap"><span class="s-ico">🔍</span><input type="text" class="s-inp" id="rmSearch" placeholder="Cari…" oninput="rmRender()"></div>
+              <input type="date" id="rmDate" onchange="rmRender()" style="width:auto">
+              <button class="btn btn-ghost btn-sm" onclick="exportExcel('masuk')">⬇ Excel</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table><thead><tr><th>#</th><th>Tanggal</th><th>Kode</th><th>Nama Barang</th><th style="text-align:right">Jumlah</th><th>Satuan</th><th>Keterangan</th><th></th></tr></thead>
+            <tbody id="rmBody"></tbody></table>
+          </div>
+          <div class="pagination"><div class="pag-info" id="rmInfo"></div><div class="pag-btns" id="rmPag"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ BARANG KELUAR ══ -->
+    <div id="page-keluar" class="page">
+      <div style="display:grid;grid-template-columns:360px 1fr;gap:18px;align-items:start">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-hd"><div class="card-title">📤 Form Barang Keluar</div></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:14px">
+            <div class="form-g">
+              <label class="form-lbl">Pilih Barang</label>
+              <div class="dd-wrap">
+                <input type="text" id="kSearch" placeholder="Ketik kode atau nama…" autocomplete="off" oninput="ddInput('k')" onfocus="ddFocus('k')" onblur="ddBlur('k')">
+                <button class="dd-clear" id="kClear" onclick="ddClear('k')">×</button>
+                <div class="dd" id="kDd"></div>
+              </div>
+            </div>
+            <div class="info-box" id="kInfo">
+              <div class="ib-row"><span class="ib-lbl">Kode</span><span class="ib-val kode" id="kInfoKode"></span></div>
+              <div class="ib-row"><span class="ib-lbl">Nama</span><span class="ib-val" id="kInfoNama" style="font-size:12px;max-width:210px;text-align:right"></span></div>
+              <div class="ib-row" style="margin-top:4px"><span class="ib-lbl">Stok Tersedia</span><span class="ib-val" id="kInfoStok"></span></div>
+              <div class="stok-bar"><div class="stok-fill" id="kInfoBar"></div></div>
+            </div>
+            <div class="form-2">
+              <div class="form-g" style="margin:0"><label class="form-lbl">Jumlah Keluar</label><input type="number" id="kJumlah" placeholder="0" min="1" oninput="kPreview()"></div>
+              <div class="form-g" style="margin:0"><label class="form-lbl">Satuan</label><input type="text" id="kSatuan" readonly placeholder="—"></div>
+            </div>
+            <div class="form-2">
+              <div class="form-g" style="margin:0"><label class="form-lbl">Tanggal</label><input type="date" id="kTgl"></div>
+              <div class="form-g" style="margin:0"><label class="form-lbl">Keterangan</label><input type="text" id="kKet" placeholder="Opsional"></div>
+            </div>
+            <div class="sisa-box" id="kPreview">
+              <div style="font-size:11px;color:var(--text2);font-weight:700;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Sisa Stok Setelah Keluar</div>
+              <div style="display:flex;justify-content:space-between">
+                <span style="font-size:12px;color:var(--text3)">Sisa Stok</span>
+                <span class="num" id="kPreviewVal" style="font-size:16px"></span>
+              </div>
+            </div>
+            <button class="btn btn-red" style="width:100%;justify-content:center;padding:12px" onclick="saveKeluar()">📤 Simpan Barang Keluar</button>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:0">
+          <div class="card-hd">
+            <div class="card-title">Riwayat Barang Keluar</div>
+            <div class="filters">
+              <div class="s-wrap"><span class="s-ico">🔍</span><input type="text" class="s-inp" id="rkSearch" placeholder="Cari…" oninput="rkRender()"></div>
+              <input type="date" id="rkDate" onchange="rkRender()" style="width:auto">
+              <button class="btn btn-ghost btn-sm" onclick="exportExcel('keluar')">⬇ Excel</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table><thead><tr><th>#</th><th>Tanggal</th><th>Kode</th><th>Nama Barang</th><th style="text-align:right">Jumlah</th><th>Satuan</th><th>Keterangan</th><th></th></tr></thead>
+            <tbody id="rkBody"></tbody></table>
+          </div>
+          <div class="pagination"><div class="pag-info" id="rkInfo"></div><div class="pag-btns" id="rkPag"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ LAPORAN ══ -->
+    <div id="page-laporan" class="page">
+      <div class="alert-banner" id="alertKritis">
+        <span style="font-size:18px">🚨</span>
+        <span id="alertKritisText"></span>
+      </div>
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">📊 Laporan Stok Lengkap</div>
+          <div class="filters">
+            <div class="s-wrap"><span class="s-ico">🔍</span><input type="text" class="s-inp" id="lpSearch" placeholder="Cari…" oninput="lpRender()"></div>
+            <select id="lpStatus" onchange="lpRender()" style="width:auto">
+              <option value="">Semua Status</option>
+              <option value="aman">Aman (>5)</option>
+              <option value="kritis">Kritis (1–5)</option>
+              <option value="habis">Habis (0)</option>
+              <option value="minus">Minus (<0)</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" onclick="exportExcel('laporan')">⬇ Excel</button>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Kode</th><th>Nama Barang</th><th>Satuan</th><th style="text-align:right">Stok Awal</th><th style="text-align:right">Masuk</th><th style="text-align:right">Keluar</th><th style="text-align:right">Stok Akhir</th><th>Status</th></tr></thead>
+            <tbody id="lpBody"></tbody>
+          </table>
+        </div>
+        <div class="pagination"><div class="pag-info" id="lpInfo"></div><div class="pag-btns" id="lpPag"></div></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</div>
+
+<!-- ─────── MODAL DATA BARANG ─────── -->
+<div class="overlay" id="modalBarang">
+  <div class="modal">
+    <div class="modal-hd">
+      <div class="modal-title" id="modalBarangTitle">Tambah Barang Baru</div>
+      <button class="modal-close" onclick="closeModal('modalBarang')">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="mbIdx">
+      <div class="form-2">
+        <div class="form-g"><label class="form-lbl">Kode Barang *</label><input type="text" id="mbKode" placeholder="Contoh: A100" style="text-transform:uppercase"></div>
+        <div class="form-g"><label class="form-lbl">Satuan *</label><input type="text" id="mbSatuan" placeholder="PCS / SET / MTR…"></div>
+      </div>
+      <div class="form-g"><label class="form-lbl">Nama Barang *</label><input type="text" id="mbNama" placeholder="Nama lengkap barang"></div>
+      <div class="form-g"><label class="form-lbl">Stok Awal</label><input type="number" id="mbStok" placeholder="0" value="0"><div style="font-size:11px;color:var(--text3);margin-top:4px">Isi stok saat pertama kali mendaftarkan barang</div></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="closeModal('modalBarang')">Batal</button>
+      <button class="btn btn-primary" onclick="saveBarang()">Simpan Barang</button>
+    </div>
+  </div>
+</div>
+
+<!-- ─────── MODAL UPDATE STOK ─────── -->
+<div class="overlay" id="modalStok">
+  <div class="modal">
+    <div class="modal-hd">
+      <div class="modal-title">🔧 Update Stok Awal</div>
+      <button class="modal-close" onclick="closeModal('modalStok')">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="msIdx">
+      <div style="background:var(--surface2);border-radius:9px;padding:12px 14px;margin-bottom:14px">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:4px">Barang yang diupdate</div>
+        <div style="font-weight:700" id="msNamaInfo"></div>
+        <div style="font-family:monospace;font-size:12px;color:var(--cyan);margin-top:2px" id="msKodeInfo"></div>
+      </div>
+      <div class="form-g"><label class="form-lbl">Stok Awal Baru</label><input type="number" id="msStok" placeholder="0"><div style="font-size:11px;color:var(--text3);margin-top:4px">⚠️ Stok akhir = Stok Awal + Masuk − Keluar</div></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="closeModal('modalStok')">Batal</button>
+      <button class="btn btn-blue" onclick="saveUpdateStok()">Update Stok</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+// ═══════════════════════════════════════
+//  DATA (in-memory, disync dari Firestore)
+// ═══════════════════════════════════════
+let barang = [], masuk = [], keluar = [];
+let db, col, docFn, setDocFn, getDocFn, getDocs, deleteDocFn, onSnapshot, writeBatch;
+
+// ═══════════════ SYNC STATUS ═══════════════
+function setSyncStatus(state) {
+  const dot = document.getElementById('syncDot');
+  const txt = document.getElementById('syncText');
+  if (!dot) return;
+  dot.className = 'sync-dot' + (state === 'ok' ? '' : state === 'loading' ? ' loading' : ' off');
+  txt.textContent = state === 'ok' ? 'Tersinkron' : state === 'loading' ? 'Menyinkron...' : 'Offline';
+}
+
+// ═══════════════ FIREBASE INIT ═══════════════
+window.addEventListener('firebase-ready', async () => {
+  db = window._db;
+  col = window._col;
+  docFn = window._doc;
+  setDocFn = window._setDoc;
+  getDocFn = window._getDoc;
+  getDocs = window._getDocs;
+  deleteDocFn = window._deleteDoc;
+  onSnapshot = window._onSnapshot;
+  writeBatch = window._writeBatch;
+
+  // Cek apakah config sudah diisi
+  try {
+    // Test koneksi dengan baca collection barang
+    await getDocs(col(db, 'barang'));
+    document.getElementById('fbLoading').style.display = 'none';
+    document.getElementById('mainApp').style.display = 'flex';
+    await initApp();
+  } catch (e) {
+    // Config belum diisi / salah
+    document.getElementById('fbLoading').style.display = 'none';
+    document.getElementById('setupOverlay').classList.add('open');
+    console.error('Firebase error:', e);
+  }
+});
+
+// Fallback jika firebase-ready tidak ter-trigger dalam 5 detik
+setTimeout(() => {
+  if (!window._firebaseReady) {
+    document.getElementById('fbLoading').querySelector('p').textContent = 'Gagal terhubung. Cek konfigurasi Firebase.';
+  }
+}, 5000);
+
+// ═══════════════ INIT APP ═══════════════
+async function initApp() {
+  document.getElementById('mTgl').value = today();
+  document.getElementById('kTgl').value = today();
+
+  // Realtime listener — otomatis update saat ada perubahan dari device lain
+  onSnapshot(col(db, 'barang'), snap => {
+    barang = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    refreshAll();
+  });
+  onSnapshot(col(db, 'masuk'), snap => {
+    masuk = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    refreshAll();
+  });
+  onSnapshot(col(db, 'keluar'), snap => {
+    keluar = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    refreshAll();
+  });
+
+  setSyncStatus('ok');
+}
+
+function refreshAll() {
+  const p = curPage;
+  if (p === 'dashboard') renderDash();
+  if (p === 'barang') rbRender();
+  if (p === 'masuk') rmRender();
+  if (p === 'keluar') rkRender();
+  if (p === 'laporan') lpRender();
+  updateBadge();
+}
+
+// ═══════════════ FIREBASE CRUD ═══════════════
+async function fbSet(colName, id, data) {
+  setSyncStatus('loading');
+  try {
+    await setDocFn(docFn(db, colName, id), data);
+    setSyncStatus('ok');
+  } catch(e) {
+    setSyncStatus('off');
+    toast('Gagal menyimpan: ' + e.message, 'err');
+    throw e;
+  }
+}
+
+async function fbDel(colName, id) {
+  setSyncStatus('loading');
+  try {
+    await deleteDocFn(docFn(db, colName, id));
+    setSyncStatus('ok');
+  } catch(e) {
+    setSyncStatus('off');
+    toast('Gagal menghapus: ' + e.message, 'err');
+  }
+}
+
+function genId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// ═══════════════ IMPORT EXCEL ═══════════════
+async function importExcel(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    const data = new Uint8Array(e.target.result);
+    const workbook = XLSX.read(data, { type: 'array' });
+    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+    const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+    if (jsonData.length === 0) { toast("File Excel kosong!", "err"); return; }
+
+    const dataBaru = jsonData.map(row => ({
+      kode: String(row['KODE'] || row['kode'] || '').trim(),
+      nama: String(row['NAMA BARANG'] || row['nama_barang'] || '').trim(),
+      satuan: String(row['SATUAN'] || row['satuan'] || 'PCS').trim(),
+      stok_awal: Number(row['JUMLAH'] || row['stok_awal'] || 0)
+    })).filter(item => item.kode && item.nama);
+
+    if (!confirm(`Import ${dataBaru.length} barang ke Firebase? Data duplikat (kode sama) akan dilewati.`)) return;
+
+    const existingCodes = new Set(barang.map(b => b.kode));
+    let added = 0;
+    for (const item of dataBaru) {
+      if (!existingCodes.has(item.kode)) {
+        await fbSet('barang', item.kode, item);
+        added++;
+      }
+    }
+    toast(`Berhasil import ${added} barang ke Firebase`, 'ok');
+    event.target.value = '';
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// ═══════════════ UTILS ═══════════════
+const today = () => new Date().toISOString().split('T')[0];
+const fmtD = d => { try { return new Date(d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) } catch(e) { return d } };
+function getStok(b) {
+  const tm = masuk.filter(x => x.kode === b.kode).reduce((a, x) => a + Number(x.jumlah || 0), 0);
+  const tk = keluar.filter(x => x.kode === b.kode).reduce((a, x) => a + Number(x.jumlah || 0), 0);
+  return Number(b.stok_awal || 0) + tm - tk;
+}
+const scol = n => n > 5 ? 'var(--green)' : n > 0 ? 'var(--yellow)' : 'var(--red)';
+const sclass = n => n > 5 ? 'pos' : n > 0 ? 'warn' : 'neg';
+const statusBadge = n => {
+  if (n > 5) return '<span class="badge b-green">Aman</span>';
+  if (n > 0) return '<span class="badge b-yellow">Kritis</span>';
+  if (n === 0) return '<span class="badge b-gray">Habis</span>';
+  return '<span class="badge b-red">Minus</span>';
+};
+
+function toast(msg, type = 'ok') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `<span>${type === 'ok' ? '✓' : type === 'err' ? '✕' : 'ℹ'}</span>${msg}`;
+  document.getElementById('toastWrap').appendChild(el);
+  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300) }, 2800);
+}
+
+// ═══════════════ NAVIGATION ═══════════════
+const PAGES = {
+  dashboard: ['Dashboard', 'Ringkasan stok Toko Ristana', '<button class="btn btn-primary" onclick="openAddBarang()">+ Tambah Barang</button>'],
+  barang: ['Data Barang', 'Kelola semua jenis barang', '<button class="btn btn-primary" onclick="openAddBarang()">+ Tambah Barang</button>'],
+  masuk: ['Barang Masuk', 'Catat penambahan stok masuk', '<button class="btn btn-green" onclick="openAddBarang()">+ Barang Baru</button>'],
+  keluar: ['Barang Keluar', 'Catat pengurangan stok keluar', '<button class="btn btn-green" onclick="openAddBarang()">+ Barang Baru</button>'],
+  laporan: ['Laporan Stok', 'Rekap lengkap stok barang', '<button class="btn btn-ghost btn-sm" onclick="exportExcel(\'laporan\')">⬇ Export Excel</button>']
+};
+let curPage = 'dashboard';
+function go(p) {
+  document.querySelectorAll('.page').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(x => x.classList.remove('active'));
+  document.getElementById('page-' + p).classList.add('active');
+  document.querySelector(`.nav-item[onclick*="'${p}'"]`).classList.add('active');
+  const [t, s, a] = PAGES[p];
+  document.getElementById('pgTitle').textContent = t;
+  document.getElementById('pgSub').textContent = s;
+  document.getElementById('pgActions').innerHTML = a || '';
+  curPage = p;
+  if (p === 'dashboard') renderDash();
+  if (p === 'barang') { rbRender(); populateSatuan(); }
+  if (p === 'masuk') rmRender();
+  if (p === 'keluar') rkRender();
+  if (p === 'laporan') lpRender();
+  updateBadge();
+}
+function updateBadge() {
+  const k = barang.filter(b => getStok(b) <= 0).length;
+  const badge = document.getElementById('badgeKritis');
+  if (!badge) return;
+  badge.textContent = k;
+  badge.classList.toggle('show', k > 0);
+}
+
+// ═══════════════ DASHBOARD ═══════════════
+function renderDash() {
+  document.getElementById('ds1').textContent = barang.length;
+  document.getElementById('ds2').textContent = masuk.length;
+  document.getElementById('ds3').textContent = keluar.length;
+  const kritis = barang.filter(b => getStok(b) <= 0);
+  document.getElementById('ds4').textContent = kritis.length;
+
+  const tbl = document.getElementById('dbKritis');
+  tbl.innerHTML = kritis.slice(0, 8).map(b => {
+    const s = getStok(b);
+    return `<tr><td><span class="kode">${b.kode}</span></td><td>${b.nama}</td><td style="text-align:right"><span class="num ${sclass(s)}">${s}</span></td><td>${statusBadge(s)}</td></tr>`;
+  }).join('') || `<tr><td colspan="4"><div class="empty"><div class="empty-ico">✅</div>Semua stok aman</div></td></tr>`;
+
+  const recent = [...masuk.map(x => ({ ...x, type: 'masuk' })), ...keluar.map(x => ({ ...x, type: 'keluar' }))].sort((a, b) => new Date(b.tgl) - new Date(a.tgl)).slice(0, 10);
+  document.getElementById('dbActivity').innerHTML = recent.map(t => `
+    <li style="display:flex;gap:12px;padding:10px 0;border-bottom:1px solid rgba(48,54,61,.4)">
+      <div style="width:8px;height:8px;border-radius:50%;background:${t.type === 'masuk' ? 'var(--green)' : 'var(--red)'};margin-top:5px;flex-shrink:0"></div>
+      <div>
+        <div style="font-size:13px;font-weight:600">${t.type === 'masuk' ? '📥' : '📤'} ${t.nama} <span class="num ${t.type === 'masuk' ? 'pos' : 'neg'}">${t.type === 'masuk' ? '+' : '-'}${t.jumlah}</span></div>
+        <div style="font-size:11px;color:var(--text3);margin-top:2px">${t.kode} · ${fmtD(t.tgl)}</div>
+      </div>
+    </li>`).join('') || '<li style="color:var(--text3);padding:16px 0;font-size:13px">Belum ada aktivitas</li>';
+}
+
+// ═══════════════ DATA BARANG ═══════════════
+let rbPage = 1;
+function populateSatuan() {
+  const sel = document.getElementById('sbSatuan');
+  const cur = sel.value;
+  const list = [...new Set(barang.map(b => b.satuan))].sort();
+  sel.innerHTML = '<option value="">Semua Satuan</option>' + list.map(s => `<option ${s === cur ? 'selected' : ''}>${s}</option>`).join('');
+}
+function rbFiltered() {
+  const q = (document.getElementById('sbSearch')?.value || '').toLowerCase();
+  const sat = document.getElementById('sbSatuan')?.value || '';
+  const stk = document.getElementById('sbStok')?.value || '';
+  return barang.filter(b => {
+    const s = getStok(b);
+    if (q && !b.kode.toLowerCase().includes(q) && !b.nama.toLowerCase().includes(q)) return false;
+    if (sat && b.satuan !== sat) return false;
+    if (stk === 'positif' && s <= 5) return false;
+    if (stk === 'kritis' && (s < 1 || s > 5)) return false;
+    if (stk === 'habis' && s > 0) return false;
+    return true;
+  });
+}
+function rbRender(p) {
+  if (p !== undefined) rbPage = p;
+  populateSatuan();
+  const data = rbFiltered(), tot = data.length, pages = Math.max(1, Math.ceil(tot / 20));
+  rbPage = Math.min(Math.max(1, rbPage), pages);
+  const items = data.slice((rbPage - 1) * 20, rbPage * 20);
+  const tbody = document.getElementById('rbBody');
+  tbody.innerHTML = items.length ? items.map(b => {
+    const s = getStok(b);
+    const tm = masuk.filter(x => x.kode === b.kode).reduce((a, x) => a + Number(x.jumlah || 0), 0);
+    const tk = keluar.filter(x => x.kode === b.kode).reduce((a, x) => a + Number(x.jumlah || 0), 0);
+    const fbId = b.id || b.kode;
+    return `<tr>
+      <td><span class="kode">${b.kode}</span></td>
+      <td>${b.nama}</td>
+      <td><span class="badge b-gray">${b.satuan}</span></td>
+      <td style="text-align:right"><span class="num">${Number(b.stok_awal)}</span></td>
+      <td style="text-align:right"><span class="num pos">+${tm}</span></td>
+      <td style="text-align:right"><span class="num neg">-${tk}</span></td>
+      <td style="text-align:right"><span class="num ${sclass(s)}">${s}</span></td>
+      <td>${statusBadge(s)}</td>
+      <td><div class="row-act">
+        <button class="btn btn-ghost btn-icon btn-sm" onclick="openEditBarang('${fbId}')" title="Edit">✏</button>
+        <button class="btn btn-blue btn-icon btn-sm" onclick="openUpdateStok('${fbId}')" title="Update Stok">🔧</button>
+        <button class="btn btn-red btn-icon btn-sm" onclick="delBarang('${fbId}')" title="Hapus">✕</button>
+      </div></td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="9"><div class="empty"><div class="empty-ico">📦</div>Tidak ada barang</div></td></tr>`;
+  pagRender('rbInfo', 'rbPag', rbPage, pages, tot, 'rbRender');
+}
+
+// ═══════════════ MODAL BARANG ═══════════════
+function openAddBarang() {
+  document.getElementById('modalBarangTitle').textContent = 'Tambah Barang Baru';
+  document.getElementById('mbIdx').value = '';
+  document.getElementById('mbKode').value = '';
+  document.getElementById('mbNama').value = '';
+  document.getElementById('mbSatuan').value = '';
+  document.getElementById('mbStok').value = '0';
+  document.getElementById('mbKode').removeAttribute('readonly');
+  openModal('modalBarang');
+  setTimeout(() => document.getElementById('mbKode').focus(), 100);
+}
+function openEditBarang(fbId) {
+  const b = barang.find(x => (x.id || x.kode) === fbId);
+  if (!b) return;
+  document.getElementById('modalBarangTitle').textContent = 'Edit Data Barang';
+  document.getElementById('mbIdx').value = fbId;
+  document.getElementById('mbKode').value = b.kode;
+  document.getElementById('mbNama').value = b.nama;
+  document.getElementById('mbSatuan').value = b.satuan;
+  document.getElementById('mbStok').value = b.stok_awal;
+  document.getElementById('mbKode').setAttribute('readonly', '');
+  openModal('modalBarang');
+}
+async function saveBarang() {
+  const fbId = document.getElementById('mbIdx').value;
+  const kode = document.getElementById('mbKode').value.trim().toUpperCase();
+  const nama = document.getElementById('mbNama').value.trim();
+  const satuan = document.getElementById('mbSatuan').value.trim().toUpperCase();
+  const stok_awal = parseFloat(document.getElementById('mbStok').value) || 0;
+  if (!kode || !nama || !satuan) { toast('Kode, Nama, dan Satuan wajib diisi!', 'err'); return; }
+  if (fbId === '') {
+    if (barang.find(b => b.kode === kode)) { toast(`Kode ${kode} sudah ada!`, 'err'); return; }
+    await fbSet('barang', kode, { kode, nama, satuan, stok_awal });
+    toast(`Barang ${kode} — ${nama} berhasil ditambahkan`);
+  } else {
+    const b = barang.find(x => (x.id || x.kode) === fbId);
+    await fbSet('barang', fbId, { ...b, nama, satuan, stok_awal });
+    toast(`Barang ${kode} berhasil diupdate`, 'info');
+  }
+  closeModal('modalBarang');
+}
+async function delBarang(fbId) {
+  const b = barang.find(x => (x.id || x.kode) === fbId);
+  if (!b || !confirm(`Hapus barang "${b.nama}"?`)) return;
+  await fbDel('barang', fbId);
+  toast(`Barang ${b.kode} dihapus`, 'err');
+}
+
+// ═══════════════ UPDATE STOK ═══════════════
+function openUpdateStok(fbId) {
+  const b = barang.find(x => (x.id || x.kode) === fbId);
+  if (!b) return;
+  document.getElementById('msIdx').value = fbId;
+  document.getElementById('msNamaInfo').textContent = b.nama;
+  document.getElementById('msKodeInfo').textContent = b.kode + ' · Stok saat ini: ' + getStok(b);
+  document.getElementById('msStok').value = b.stok_awal;
+  openModal('modalStok');
+  setTimeout(() => document.getElementById('msStok').focus(), 100);
+}
+async function saveUpdateStok() {
+  const fbId = document.getElementById('msIdx').value;
+  const stok = parseFloat(document.getElementById('msStok').value);
+  if (isNaN(stok)) { toast('Masukkan angka stok yang valid!', 'err'); return; }
+  const b = barang.find(x => (x.id || x.kode) === fbId);
+  await fbSet('barang', fbId, { ...b, stok_awal: stok });
+  closeModal('modalStok');
+  toast(`Stok awal ${b.kode} diupdate → ${stok}`, 'info');
+}
+
+// ═══════════════ SEARCH DROPDOWN ═══════════════
+let mSel = null, kSel = null, blurM, blurK;
+function ddInput(type) {
+  const q = document.getElementById(type + 'Search').value.toLowerCase().trim();
+  if (!q) { ddClose(type); return; }
+  const res = barang.filter(b => b.kode.toLowerCase().includes(q) || b.nama.toLowerCase().includes(q)).slice(0, 12);
+  const dd = document.getElementById(type + 'Dd');
+  if (!res.length) { dd.innerHTML = `<div class="dd-item" style="color:var(--text3);text-align:center;cursor:default">Tidak ditemukan</div>`; dd.classList.add('open'); return; }
+  const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  dd.innerHTML = res.map(b => {
+    const s = getStok(b);
+    const hl = t => t.replace(new RegExp(`(${esc})`, 'gi'), '<mark style="background:rgba(247,129,102,.3);color:inherit;border-radius:2px">$1</mark>');
+    return `<div class="dd-item" onmousedown="ddPick('${type}','${b.kode}')">
+      <div class="dd-kode">${b.kode}</div>
+      <div class="dd-nama">${hl(b.nama)}</div>
+      <div class="dd-meta">Satuan: ${b.satuan} &nbsp;|&nbsp; Stok: <span class="dd-stok" style="color:${scol(s)}">${s}</span></div>
+    </div>`;
+  }).join('');
+  dd.classList.add('open');
+}
+function ddFocus(type) { if (type === 'm') clearTimeout(blurM); else clearTimeout(blurK); if (document.getElementById(type + 'Search').value.trim()) ddInput(type); }
+function ddBlur(type) { if (type === 'm') blurM = setTimeout(() => ddClose('m'), 200); else blurK = setTimeout(() => ddClose('k'), 200); }
+function ddClose(type) { document.getElementById(type + 'Dd').classList.remove('open'); }
+function ddPick(type, kode) {
+  const b = barang.find(x => x.kode === kode);
+  if (!b) return;
+  if (type === 'm') mSel = b; else kSel = b;
+  document.getElementById(type + 'Search').value = `[${b.kode}] ${b.nama}`;
+  document.getElementById(type + 'Clear').style.display = 'block';
+  document.getElementById(type + 'Satuan').value = b.satuan;
+  ddClose(type);
+  refreshInfo(type);
+  document.getElementById(type + 'Jumlah').value = '';
+  document.getElementById(type + 'Preview').classList.remove('show');
+  document.getElementById(type + 'Jumlah').focus();
+}
+function ddClear(type) {
+  if (type === 'm') mSel = null; else kSel = null;
+  document.getElementById(type + 'Search').value = '';
+  document.getElementById(type + 'Clear').style.display = 'none';
+  document.getElementById(type + 'Info').classList.remove('show');
+  document.getElementById(type + 'Preview').classList.remove('show');
+  document.getElementById(type + 'Satuan').value = '';
+  document.getElementById(type + 'Jumlah').value = '';
+}
+function refreshInfo(type) {
+  const b = type === 'm' ? mSel : kSel;
+  if (!b) return;
+  const s = getStok(b);
+  document.getElementById(type + 'Info').classList.add('show');
+  document.getElementById(type + 'InfoKode').textContent = b.kode;
+  document.getElementById(type + 'InfoNama').textContent = b.nama;
+  document.getElementById(type + 'InfoStok').textContent = s;
+  document.getElementById(type + 'InfoStok').style.color = scol(s);
+  const pct = s > 0 ? Math.min(100, (s / Math.max(Math.abs(s), 20)) * 100) : 0;
+  document.getElementById(type + 'InfoBar').style.width = pct + '%';
+  document.getElementById(type + 'InfoBar').style.background = scol(s);
+}
+function mPreview() {
+  if (!mSel) return;
+  const j = parseFloat(document.getElementById('mJumlah').value) || 0;
+  if (j <= 0) { document.getElementById('mPreview').classList.remove('show'); return; }
+  const nStok = getStok(mSel) + j;
+  document.getElementById('mPreview').classList.add('show');
+  const el = document.getElementById('mPreviewVal');
+  el.textContent = nStok; el.style.color = scol(nStok);
+}
+function kPreview() {
+  if (!kSel) return;
+  const j = parseFloat(document.getElementById('kJumlah').value) || 0;
+  if (j <= 0) { document.getElementById('kPreview').classList.remove('show'); return; }
+  const nStok = getStok(kSel) - j;
+  document.getElementById('kPreview').classList.add('show');
+  const el = document.getElementById('kPreviewVal');
+  el.textContent = nStok; el.style.color = scol(nStok);
+}
+
+// ═══════════════ SAVE TRANSAKSI ═══════════════
+async function saveMasuk() {
+  if (!mSel) { toast('Pilih barang dahulu!', 'err'); return; }
+  const j = parseFloat(document.getElementById('mJumlah').value) || 0;
+  if (j <= 0) { toast('Jumlah harus lebih dari 0!', 'err'); return; }
+  const tgl = document.getElementById('mTgl').value || today();
+  const ket = document.getElementById('mKet').value.trim();
+  const id = genId();
+  await fbSet('masuk', id, { tgl, kode: mSel.kode, nama: mSel.nama, jumlah: j, satuan: mSel.satuan, ket });
+  toast(`+${j} ${mSel.satuan} ${mSel.nama.substring(0, 35)} dicatat masuk`);
+  ddClear('m');
+  document.getElementById('mKet').value = '';
+  document.getElementById('mTgl').value = today();
+}
+async function saveKeluar() {
+  if (!kSel) { toast('Pilih barang dahulu!', 'err'); return; }
+  const j = parseFloat(document.getElementById('kJumlah').value) || 0;
+  if (j <= 0) { toast('Jumlah harus lebih dari 0!', 'err'); return; }
+  const tgl = document.getElementById('kTgl').value || today();
+  const ket = document.getElementById('kKet').value.trim();
+  const id = genId();
+  await fbSet('keluar', id, { tgl, kode: kSel.kode, nama: kSel.nama, jumlah: j, satuan: kSel.satuan, ket });
+  toast(`-${j} ${kSel.satuan} ${kSel.nama.substring(0, 35)} dicatat keluar`);
+  ddClear('k');
+  document.getElementById('kKet').value = '';
+  document.getElementById('kTgl').value = today();
+}
+
+// ═══════════════ RIWAYAT MASUK ═══════════════
+let rmPage = 1;
+function rmFiltered() {
+  const q = (document.getElementById('rmSearch')?.value || '').toLowerCase();
+  const d = document.getElementById('rmDate')?.value || '';
+  return masuk.filter(x => (!q || x.kode.toLowerCase().includes(q) || x.nama.toLowerCase().includes(q)) && (!d || x.tgl === d));
+}
+function rmRender(p) {
+  if (p !== undefined) rmPage = p;
+  const data = rmFiltered().slice().reverse(), tot = data.length, pages = Math.max(1, Math.ceil(tot / 15));
+  rmPage = Math.min(Math.max(1, rmPage), pages);
+  const items = data.slice((rmPage - 1) * 15, rmPage * 15);
+  document.getElementById('rmBody').innerHTML = items.length ? items.map((t, i) => {
+    return `<tr><td style="color:var(--text3);font-size:11px">${(rmPage - 1) * 15 + i + 1}</td><td style="white-space:nowrap;color:var(--text2)">${fmtD(t.tgl)}</td><td><span class="kode">${t.kode}</span></td><td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${t.nama}">${t.nama}</td><td style="text-align:right"><span class="num pos">+${t.jumlah}</span></td><td><span class="badge b-gray">${t.satuan}</span></td><td style="color:var(--text3);font-size:12px">${t.ket || '—'}</td><td><div class="row-act"><button class="btn btn-red btn-icon btn-sm" onclick="delMasuk('${t.id}')">✕</button></div></td></tr>`;
+  }).join('') : `<tr><td colspan="8"><div class="empty"><div class="empty-ico">📥</div>Belum ada transaksi masuk</div></td></tr>`;
+  pagRender('rmInfo', 'rmPag', rmPage, pages, tot, 'rmRender');
+}
+async function delMasuk(id) {
+  if (!confirm('Hapus transaksi masuk ini?')) return;
+  await fbDel('masuk', id);
+  toast('Transaksi masuk dihapus', 'err');
+}
+
+// ═══════════════ RIWAYAT KELUAR ═══════════════
+let rkPage = 1;
+function rkFiltered() {
+  const q = (document.getElementById('rkSearch')?.value || '').toLowerCase();
+  const d = document.getElementById('rkDate')?.value || '';
+  return keluar.filter(x => (!q || x.kode.toLowerCase().includes(q) || x.nama.toLowerCase().includes(q)) && (!d || x.tgl === d));
+}
+function rkRender(p) {
+  if (p !== undefined) rkPage = p;
+  const data = rkFiltered().slice().reverse(), tot = data.length, pages = Math.max(1, Math.ceil(tot / 15));
+  rkPage = Math.min(Math.max(1, rkPage), pages);
+  const items = data.slice((rkPage - 1) * 15, rkPage * 15);
+  document.getElementById('rkBody').innerHTML = items.length ? items.map((t, i) => {
+    return `<tr><td style="color:var(--text3);font-size:11px">${(rkPage - 1) * 15 + i + 1}</td><td style="white-space:nowrap;color:var(--text2)">${fmtD(t.tgl)}</td><td><span class="kode">${t.kode}</span></td><td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${t.nama}">${t.nama}</td><td style="text-align:right"><span class="num neg">-${t.jumlah}</span></td><td><span class="badge b-gray">${t.satuan}</span></td><td style="color:var(--text3);font-size:12px">${t.ket || '—'}</td><td><div class="row-act"><button class="btn btn-red btn-icon btn-sm" onclick="delKeluar('${t.id}')">✕</button></div></td></tr>`;
+  }).join('') : `<tr><td colspan="8"><div class="empty"><div class="empty-ico">📤</div>Belum ada transaksi keluar</div></td></tr>`;
+  pagRender('rkInfo', 'rkPag', rkPage, pages, tot, 'rkRender');
+}
+async function delKeluar(id) {
+  if (!confirm('Hapus transaksi keluar ini?')) return;
+  await fbDel('keluar', id);
+  toast('Transaksi keluar dihapus', 'err');
+}
+
+// ═══════════════ LAPORAN ═══════════════
+let lpPage = 1;
+function lpFiltered() {
+  const q = (document.getElementById('lpSearch')?.value || '').toLowerCase();
+  const st = document.getElementById('lpStatus')?.value || '';
+  return barang.filter(b => {
+    const s = getStok(b);
+    if (q && !b.kode.toLowerCase().includes(q) && !b.nama.toLowerCase().includes(q)) return false;
+    if (st === 'aman' && s <= 5) return false;
+    if (st === 'kritis' && (s < 1 || s > 5)) return false;
+    if (st === 'habis' && s !== 0) return false;
+    if (st === 'minus' && s >= 0) return false;
+    return true;
+  });
+}
+function lpRender(p) {
+  if (p !== undefined) lpPage = p;
+  const data = lpFiltered(), tot = data.length, pages = Math.max(1, Math.ceil(tot / 20));
+  lpPage = Math.min(Math.max(1, lpPage), pages);
+  const items = data.slice((lpPage - 1) * 20, lpPage * 20);
+  const kritis = barang.filter(b => getStok(b) <= 0);
+  const ab = document.getElementById('alertKritis');
+  if (kritis.length > 0) { ab.classList.add('show'); document.getElementById('alertKritisText').textContent = `${kritis.length} barang habis/minus stok! Segera lakukan restock.`; }
+  else ab.classList.remove('show');
+  document.getElementById('lpBody').innerHTML = items.map(b => {
+    const s = getStok(b);
+    const tm = masuk.filter(x => x.kode === b.kode).reduce((a, x) => a + Number(x.jumlah || 0), 0);
+    const tk = keluar.filter(x => x.kode === b.kode).reduce((a, x) => a + Number(x.jumlah || 0), 0);
+    return `<tr><td><span class="kode">${b.kode}</span></td><td>${b.nama}</td><td><span class="badge b-gray">${b.satuan}</span></td><td style="text-align:right"><span class="num">${Number(b.stok_awal)}</span></td><td style="text-align:right"><span class="num pos">+${tm}</span></td><td style="text-align:right"><span class="num neg">-${tk}</span></td><td style="text-align:right"><span class="num ${sclass(s)}">${s}</span></td><td>${statusBadge(s)}</td></tr>`;
+  }).join('') || `<tr><td colspan="8"><div class="empty"><div class="empty-ico">📊</div>Tidak ada data</div></td></tr>`;
+  pagRender('lpInfo', 'lpPag', lpPage, pages, tot, 'lpRender');
+}
+
+// ═══════════════ EXPORT EXCEL ═══════════════
+function exportExcel(type) {
+  let data, fn;
+  if (type === 'masuk') {
+    data = [['Tanggal', 'Kode', 'Nama', 'Jumlah', 'Satuan', 'Keterangan'], ...masuk.map(x => [x.tgl, x.kode, x.nama, x.jumlah, x.satuan, x.ket || ''])];
+    fn = `masuk_${today()}.xlsx`;
+  } else if (type === 'keluar') {
+    data = [['Tanggal', 'Kode', 'Nama', 'Jumlah', 'Satuan', 'Keterangan'], ...keluar.map(x => [x.tgl, x.kode, x.nama, x.jumlah, x.satuan, x.ket || ''])];
+    fn = `keluar_${today()}.xlsx`;
+  } else {
+    data = [['Kode', 'Nama', 'Satuan', 'Stok Awal', 'Masuk', 'Keluar', 'Stok Akhir', 'Status'], ...barang.map(b => {
+      const s = getStok(b);
+      const tm = masuk.filter(x => x.kode === b.kode).reduce((a, x) => a + Number(x.jumlah || 0), 0);
+      const tk = keluar.filter(x => x.kode === b.kode).reduce((a, x) => a + Number(x.jumlah || 0), 0);
+      return [b.kode, b.nama, b.satuan, b.stok_awal, tm, tk, s, s > 5 ? 'Aman' : s > 0 ? 'Kritis' : s === 0 ? 'Habis' : 'Minus'];
+    })];
+    fn = `laporan_stok_${today()}.xlsx`;
+  }
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, type.charAt(0).toUpperCase() + type.slice(1));
+  XLSX.writeFile(wb, fn);
+  toast('File Excel diunduh');
+}
+
+// ═══════════════ PAGINATION ═══════════════
+function pagRender(infoId, btnsId, page, pages, total, cb) {
+  const s = (page - 1) * 20 + 1, e = Math.min(page * 20, total) || 0;
+  document.getElementById(infoId).textContent = total > 0 ? `${s}–${e} dari ${total} data` : '';
+  let h = `<button class="pb" onclick="${cb}(${page - 1})" ${page <= 1 ? 'disabled' : ''}>‹</button>`;
+  const rng = [];
+  for (let i = 1; i <= pages; i++) if (i === 1 || i === pages || Math.abs(i - page) <= 1) rng.push(i); else if (rng[rng.length - 1] !== '…') rng.push('…');
+  rng.forEach(r => { if (r === '…') h += `<button class="pb" disabled>…</button>`; else h += `<button class="pb ${r === page ? 'active' : ''}" onclick="${cb}(${r})">${r}</button>`; });
+  h += `<button class="pb" onclick="${cb}(${page + 1})" ${page >= pages ? 'disabled' : ''}>›</button>`;
+  document.getElementById(btnsId).innerHTML = h;
+}
+
+// ═══════════════ MODAL ═══════════════
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.overlay').forEach(el => el.addEventListener('click', e => { if (e.target === el) el.classList.remove('open'); }));
+</script>
+</body>
+</html>
