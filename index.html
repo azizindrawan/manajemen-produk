@@ -2,6 +2,7 @@
 <html lang="id">
 <head>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <!-- Firebase -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
@@ -228,6 +229,13 @@ tr:hover .row-act{opacity:1}
 .pos{color:var(--green)}.neg{color:var(--red)}.warn{color:var(--yellow)}
 .alert-banner{background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.25);border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:13px;color:var(--red);display:none}
 .alert-banner.show{display:flex;align-items:center;gap:10px}
+
+/* ── CHART ── */
+.chart-wrap{padding:16px 20px 20px;position:relative}
+.chart-filter{display:flex;gap:6px}
+.cf-btn{padding:4px 12px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--text2);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;transition:all .15s}
+.cf-btn:hover{background:var(--surface2);color:var(--text)}
+.cf-btn.active{background:var(--orange);color:#000;border-color:var(--orange)}
 </style>
 </head>
 <body>
@@ -311,19 +319,49 @@ tr:hover .row-act{opacity:1}
         <div class="stat s3"><div class="stat-lbl">Transaksi Keluar</div><div class="stat-val c3" id="ds3">0</div><div class="stat-sub">total transaksi</div></div>
         <div class="stat s4"><div class="stat-lbl">Stok Kritis/Habis</div><div class="stat-val c4" id="ds4">0</div><div class="stat-sub">perlu restock</div></div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px">
-        <div class="card">
+      <!-- GRAFIK -->
+      <div class="card" style="margin-bottom:18px">
+        <div class="card-hd">
+          <div class="card-title">📈 Grafik Barang Masuk & Keluar</div>
+          <div class="chart-filter">
+            <button class="cf-btn active" onclick="setChartPeriod('7')">7 Hari</button>
+            <button class="cf-btn" onclick="setChartPeriod('30')">30 Hari</button>
+            <button class="cf-btn" onclick="setChartPeriod('90')">3 Bulan</button>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="chartMasukKeluar" height="100"></canvas>
+        </div>
+      </div>
+
+      <!-- GRAFIK BAWAH: Top Barang + Pie -->
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-bottom:18px">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-hd"><div class="card-title">📊 Top 5 Barang Keluar</div></div>
+          <div class="chart-wrap" style="padding:14px 16px 16px">
+            <canvas id="chartTopKeluar" height="200"></canvas>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:0">
+          <div class="card-hd"><div class="card-title">📦 Status Stok</div></div>
+          <div class="chart-wrap" style="padding:14px 16px 16px;display:flex;align-items:center;justify-content:center">
+            <canvas id="chartStatusStok" height="200" style="max-width:200px"></canvas>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:0">
           <div class="card-hd"><div class="card-title">🚨 Stok Kritis / Habis</div></div>
           <div class="tbl-wrap">
             <table><thead><tr><th>Kode</th><th>Nama Barang</th><th style="text-align:right">Stok</th><th>Status</th></tr></thead>
             <tbody id="dbKritis"></tbody></table>
           </div>
         </div>
-        <div class="card">
-          <div class="card-hd"><div class="card-title">🕒 Aktivitas Terbaru</div></div>
-          <div class="card-body" style="padding:0 18px 10px">
-            <ul style="list-style:none" id="dbActivity"></ul>
-          </div>
+      </div>
+
+      <!-- Aktivitas -->
+      <div class="card">
+        <div class="card-hd"><div class="card-title">🕒 Aktivitas Terbaru</div></div>
+        <div class="card-body" style="padding:0 18px 10px">
+          <ul style="list-style:none" id="dbActivity"></ul>
         </div>
       </div>
     </div>
@@ -755,6 +793,15 @@ function updateBadge() {
 }
 
 // ═══════════════ DASHBOARD ═══════════════
+let chartMK = null, chartTopK = null, chartStatus = null;
+let chartPeriod = '7';
+
+function setChartPeriod(p) {
+  chartPeriod = p;
+  document.querySelectorAll('.cf-btn').forEach(b => b.classList.toggle('active', b.textContent.startsWith(p === '7' ? '7' : p === '30' ? '30' : '3')));
+  renderCharts();
+}
+
 function renderDash() {
   document.getElementById('ds1').textContent = barang.length;
   document.getElementById('ds2').textContent = masuk.length;
@@ -763,10 +810,10 @@ function renderDash() {
   document.getElementById('ds4').textContent = kritis.length;
 
   const tbl = document.getElementById('dbKritis');
-  tbl.innerHTML = kritis.slice(0, 8).map(b => {
+  tbl.innerHTML = kritis.slice(0, 6).map(b => {
     const s = getStok(b);
-    return `<tr><td><span class="kode">${b.kode}</span></td><td>${b.nama}</td><td style="text-align:right"><span class="num ${sclass(s)}">${s}</span></td><td>${statusBadge(s)}</td></tr>`;
-  }).join('') || `<tr><td colspan="4"><div class="empty"><div class="empty-ico">✅</div>Semua stok aman</div></td></tr>`;
+    return `<tr><td><span class="kode">${b.kode}</span></td><td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.nama}</td><td style="text-align:right"><span class="num ${sclass(s)}">${s}</span></td><td>${statusBadge(s)}</td></tr>`;
+  }).join('') || `<tr><td colspan="4"><div class="empty" style="padding:20px"><div class="empty-ico">✅</div>Semua stok aman</div></td></tr>`;
 
   const recent = [...masuk.map(x => ({ ...x, type: 'masuk' })), ...keluar.map(x => ({ ...x, type: 'keluar' }))].sort((a, b) => new Date(b.tgl) - new Date(a.tgl)).slice(0, 10);
   document.getElementById('dbActivity').innerHTML = recent.map(t => `
@@ -777,6 +824,168 @@ function renderDash() {
         <div style="font-size:11px;color:var(--text3);margin-top:2px">${t.kode} · ${fmtD(t.tgl)}</div>
       </div>
     </li>`).join('') || '<li style="color:var(--text3);padding:16px 0;font-size:13px">Belum ada aktivitas</li>';
+
+  renderCharts();
+}
+
+function getDatesRange(days) {
+  const dates = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    dates.push(d.toISOString().split('T')[0]);
+  }
+  return dates;
+}
+
+function renderCharts() {
+  const days = parseInt(chartPeriod);
+  const dates = getDatesRange(days);
+
+  // Format label tanggal
+  const labels = dates.map(d => {
+    const dt = new Date(d);
+    return dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+  });
+
+  // Hitung masuk & keluar per hari
+  const dataMasuk = dates.map(d => masuk.filter(x => x.tgl === d).reduce((a, x) => a + Number(x.jumlah || 0), 0));
+  const dataKeluar = dates.map(d => keluar.filter(x => x.tgl === d).reduce((a, x) => a + Number(x.jumlah || 0), 0));
+
+  // ── Chart 1: Line Masuk & Keluar ──
+  const ctx1 = document.getElementById('chartMasukKeluar').getContext('2d');
+  if (chartMK) chartMK.destroy();
+  chartMK = new Chart(ctx1, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Barang Masuk',
+          data: dataMasuk,
+          borderColor: '#3fb950',
+          backgroundColor: 'rgba(63,185,80,.1)',
+          borderWidth: 2,
+          pointBackgroundColor: '#3fb950',
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          fill: true,
+          tension: 0.4
+        },
+        {
+          label: 'Barang Keluar',
+          data: dataKeluar,
+          borderColor: '#f85149',
+          backgroundColor: 'rgba(248,81,73,.1)',
+          borderWidth: 2,
+          pointBackgroundColor: '#f85149',
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          fill: true,
+          tension: 0.4
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#8b949e', font: { family: 'Plus Jakarta Sans', size: 12 }, boxWidth: 12, padding: 16 } },
+        tooltip: {
+          backgroundColor: '#21262d',
+          borderColor: '#30363d',
+          borderWidth: 1,
+          titleColor: '#e6edf3',
+          bodyColor: '#8b949e',
+          padding: 10
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#6e7681', font: { size: 11 }, maxRotation: 45 }, grid: { color: 'rgba(48,54,61,.5)' } },
+        y: { ticks: { color: '#6e7681', font: { size: 11 } }, grid: { color: 'rgba(48,54,61,.5)' }, beginAtZero: true }
+      }
+    }
+  });
+
+  // ── Chart 2: Top 5 Barang Keluar (Bar) ──
+  const keluarByKode = {};
+  keluar.forEach(x => { keluarByKode[x.kode] = (keluarByKode[x.kode] || 0) + Number(x.jumlah || 0); });
+  const top5 = Object.entries(keluarByKode).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const top5Labels = top5.map(([kode]) => kode);
+  const top5Data = top5.map(([, jml]) => jml);
+
+  const ctx2 = document.getElementById('chartTopKeluar').getContext('2d');
+  if (chartTopK) chartTopK.destroy();
+  chartTopK = new Chart(ctx2, {
+    type: 'bar',
+    data: {
+      labels: top5Labels,
+      datasets: [{
+        label: 'Total Keluar',
+        data: top5Data,
+        backgroundColor: ['#f78166','#f85149','#d29922','#388bfd','#bc8cff'],
+        borderRadius: 6,
+        borderSkipped: false
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#21262d', borderColor: '#30363d', borderWidth: 1,
+          titleColor: '#e6edf3', bodyColor: '#8b949e', padding: 10,
+          callbacks: {
+            title: items => {
+              const kode = items[0].label;
+              const b = barang.find(x => x.kode === kode);
+              return b ? b.nama.substring(0, 30) : kode;
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#6e7681', font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { color: '#6e7681', font: { size: 11 } }, grid: { color: 'rgba(48,54,61,.5)' }, beginAtZero: true }
+      }
+    }
+  });
+
+  // ── Chart 3: Status Stok (Doughnut) ──
+  const aman = barang.filter(b => getStok(b) > 5).length;
+  const kritis2 = barang.filter(b => getStok(b) > 0 && getStok(b) <= 5).length;
+  const habis = barang.filter(b => getStok(b) === 0).length;
+  const minus = barang.filter(b => getStok(b) < 0).length;
+
+  const ctx3 = document.getElementById('chartStatusStok').getContext('2d');
+  if (chartStatus) chartStatus.destroy();
+  chartStatus = new Chart(ctx3, {
+    type: 'doughnut',
+    data: {
+      labels: ['Aman', 'Kritis', 'Habis', 'Minus'],
+      datasets: [{
+        data: [aman, kritis2, habis, minus],
+        backgroundColor: ['#3fb950', '#d29922', '#6e7681', '#f85149'],
+        borderColor: '#161b22',
+        borderWidth: 3,
+        hoverOffset: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      cutout: '65%',
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { color: '#8b949e', font: { family: 'Plus Jakarta Sans', size: 11 }, boxWidth: 10, padding: 10 }
+        },
+        tooltip: {
+          backgroundColor: '#21262d', borderColor: '#30363d', borderWidth: 1,
+          titleColor: '#e6edf3', bodyColor: '#8b949e', padding: 10
+        }
+      }
+    }
+  });
 }
 
 // ═══════════════ DATA BARANG ═══════════════
